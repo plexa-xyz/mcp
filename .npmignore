@@ -1,0 +1,14 @@
+# The published package ships ONLY the compiled dist/ (see "files" in package.json).
+# This is belt-and-suspenders so nothing sensitive can ever land in the tarball.
+.env
+.env.*
+src/
+test/
+scripts/
+*.ts
+!dist/**/*
+tsconfig*.json
+vitest.config.*
+.github/
+*.log
+.DS_Store

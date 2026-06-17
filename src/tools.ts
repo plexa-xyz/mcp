@@ -1,0 +1,113 @@
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { QuoteToolArgs, PretradeToolArgs } from "./schemas.js";
+import type { EndpointCaller } from "./client.js";
+import { chainKeyFrom, type ChainKey } from "./chains.js";
+
+/**
+ * MCP tool handlers — THIN adapters over the paid HTTP endpoints. The endpoint
+ * caller is injected so the handlers are unit-testable offline (no MCP transport,
+ * no network, no payment).
+ *
+ * M6: a non-2xx endpoint response or a thrown call returns an HONEST tool error
+ * (isError: true + the real status/message) — NEVER a clean-looking empty result.
+ * The agent must be able to tell a failure from a pass.
+ */
+
+/** Static context: which chain this server instance is configured to operate on. */
+export interface ToolContext {
+  /** configured operating chain (CHAIN env); the default quote chain + base-only gate */
+  chain: ChainKey;
+}
+
+function ok(json: unknown): CallToolResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(json, null, 2) }],
+    structuredContent: json as Record<string, unknown>,
+  };
+}
+
+function err(message: string): CallToolResult {
+  // M6: loud, honest failure — caller cannot mistake this for a successful result.
+  return { content: [{ type: "text", text: message }], isError: true };
+}
+
+/** Pull a human message out of an endpoint error body, if any. */
+function bodyMessage(json: unknown): string {
+  if (json && typeof json === "object") {
+    const j = json as Record<string, unknown>;
+    if (typeof j.error === "string") return j.error;
+    if (typeof j.message === "string") return j.message;
+  }
+  return "";
+}
+
+async function callOrError(
+  call: EndpointCaller,
+  path: string,
+  body: unknown,
+  label: string,
+): Promise<CallToolResult> {
+  let res: { status: number; json: unknown };
+  try {
+    res = await call(path, body);
+  } catch (e) {
+    return err(`Plexa ${label} call failed: ${(e as Error).message}`);
+  }
+  if (res.status < 200 || res.status >= 300) {
+    const detail = bodyMessage(res.json);
+    const hint =
+      res.status === 402
+        ? " (payment required — is a funded AGENT_WALLET_KEY configured for the MCP server?)"
+        : "";
+    return err(`Plexa ${label} returned HTTP ${res.status}${detail ? `: ${detail}` : ""}${hint}`);
+  }
+  return ok(res.json);
+}
+
+export async function runQuoteTool(
+  args: QuoteToolArgs,
+  call: EndpointCaller,
+  ctx: ToolContext,
+): Promise<CallToolResult> {
+  const hasIn = args.sizeIn !== undefined && args.sizeIn !== "";
+  const hasUsd = args.sizeUSD !== undefined && args.sizeUSD !== "";
+  if (hasIn === hasUsd) {
+    return err("plexa_quote: provide EXACTLY ONE of sizeIn or sizeUSD.");
+  }
+  // chain: per-call override (validated) → else the server's configured chain.
+  let chain: ChainKey = ctx.chain;
+  if (args.chain !== undefined && args.chain !== "") {
+    const k = chainKeyFrom(args.chain);
+    if (!k) return err(`plexa_quote: unknown chain "${args.chain}" (use base|polygon|arbitrum or CAIP-2).`);
+    chain = k;
+  }
+  const body = {
+    tokenIn: args.tokenIn,
+    tokenOut: args.tokenOut,
+    ...(hasIn ? { sizeIn: args.sizeIn } : { sizeUSD: args.sizeUSD }),
+    // omit `chain` on base to keep requests byte-identical to legacy base-only clients
+    ...(chain !== "base" ? { chain } : {}),
+  };
+  return callOrError(call, "/v1/quote", body, "quote");
+}
+
+export async function runPretradeTool(
+  args: PretradeToolArgs,
+  call: EndpointCaller,
+  ctx: ToolContext,
+): Promise<CallToolResult> {
+  // pretrade is Base-only today. If the server is configured for another chain,
+  // fail HONESTLY (M6) instead of attempting a paid call that the API would 422.
+  if (ctx.chain !== "base") {
+    return err(
+      `plexa_pretrade_check is Base-only today, but this server is configured for CHAIN=${ctx.chain}. ` +
+        `Set CHAIN=base to use it, or use plexa_quote on ${ctx.chain}.`,
+    );
+  }
+  const body = {
+    token: args.token,
+    ...(args.sizeUSD !== undefined && args.sizeUSD !== "" ? { sizeUSD: args.sizeUSD } : {}),
+    chain: "base" as const,
+  };
+  return callOrError(call, "/v1/pretrade/check", body, "pretrade/check");
+}
