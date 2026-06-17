@@ -1,6 +1,6 @@
 {
   "name": "@getplexa/mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server for Plexa — the x402-native economic-safety API for trading agents. Adds plexa_quote (executable price) and plexa_pretrade_check (rug/honeypot/liquidity verdict) tools to any MCP client, paid per call in USDC. Client-only.",
   "license": "MIT",
   "homepage": "https://getplexa.com",
@@ -23,6 +23,7 @@
   ],
   "type": "module",
   "bin": {
+    "mcp": "dist/index.js",
     "plexa-mcp": "dist/index.js"
   },
   "files": [
@@ -38,7 +39,9 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run test/unit",
     "start": "tsx src/index.ts",
-    "prepublishOnly": "npm run build"
+    "smoke": "node scripts/smoke.mjs",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run smoke"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
