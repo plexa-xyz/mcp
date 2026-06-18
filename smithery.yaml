@@ -1,0 +1,34 @@
+# Smithery config for the Plexa MCP server (stdio, run from the published npm package).
+# Ref: https://smithery.ai/docs/build/project-config/smithery.yaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required:
+      - AGENT_WALLET_KEY
+    properties:
+      AGENT_WALLET_KEY:
+        type: string
+        title: Wallet private key
+        description: >-
+          Funded wallet private key. Pays Plexa per call (x402 USDC) and signs
+          locally — Plexa never receives it. Use a dedicated low-balance wallet.
+      PLEXA_BASE_URL:
+        type: string
+        title: Plexa API base URL
+        default: https://api.getplexa.com
+      CHAIN:
+        type: string
+        title: Chain
+        enum: [base, polygon, arbitrum]
+        default: base
+  commandFunction: |
+    (config) => ({
+      command: "npx",
+      args: ["-y", "@getplexa/mcp"],
+      env: {
+        PLEXA_BASE_URL: config.PLEXA_BASE_URL || "https://api.getplexa.com",
+        AGENT_WALLET_KEY: config.AGENT_WALLET_KEY,
+        CHAIN: config.CHAIN || "base"
+      }
+    })
