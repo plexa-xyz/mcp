@@ -13,28 +13,46 @@ Prereq (done): `@getplexa/mcp` is on npm; bin works via `npx -y @getplexa/mcp`.
 ## 1. Official MCP Registry (registry.modelcontextprotocol.io) — PRIMARY [M]
 
 The metadata-only registry most AI clients + directories read. Manifest = `server.json`
-(already in this repo, schema `2025-12-11`). Name = `io.github.plexa-xyz/mcp` (GitHub-auth
-namespace — must match the `mcpName` in `package.json`, also already set).
+(in this repo, schema `2025-12-11`). **Name = `com.getplexa/mcp`** — branded **DNS-auth**
+namespace (reverse-DNS of getplexa.com), matching `mcpName` in `package.json`. Both set.
 
-Steps (run in `~/plexa-mcp`):
+### DNS verification of getplexa.com (grounded against the registry auth docs — R09)
+You generate an Ed25519 keypair LOCALLY (private key stays on your machine — R01), publish a
+TXT record on the **apex** `getplexa.com` carrying the PUBLIC key, then log in with the private key.
 ```
-1. Republish the package first (it now carries mcpName → registry verifies it):
-   npm publish --access public           # bumps to 0.1.2; prepublishOnly runs the smoke gate
-2. Install the publisher CLI:
-   brew install mcp-publisher            # or the curl/tar one-liner from the quickstart
-3. Authenticate as the plexa-xyz GitHub org/owner:
-   mcp-publisher login github            # device-code flow; must own the io.github.plexa-xyz namespace
-4. Publish the metadata:
-   mcp-publisher publish                 # reads ./server.json
+# 1) generate the keypair (run in ~/plexa-mcp; key.pem is your PRIVATE key — keep it, do NOT commit)
+openssl genpkey -algorithm Ed25519 -out key.pem
+
+# 2) derive the PUBLIC key for the TXT record
+PUBLIC_KEY="$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64)"
+echo "getplexa.com.  IN TXT  \"v=MCPv1; k=ed25519; p=${PUBLIC_KEY}\""
+```
+**Add this TXT record in Cloudflare DNS:**
+| Field | Value |
+|---|---|
+| Type | `TXT` |
+| Name / host | `getplexa.com` (the **apex** — in Cloudflare enter `@`) |
+| Content | `v=MCPv1; k=ed25519; p=<PUBLIC_KEY from step 2>` |
+| TTL | Auto |
+
+The TXT value is PUBLIC (a public key) — safe in DNS. Only `key.pem` (private) is a secret; never commit it.
+
+### Publish steps (run in `~/plexa-mcp`, after the TXT propagates — a few minutes)
+```
+1. Publish the npm package (it carries mcpName=com.getplexa/mcp → registry verifies it):
+   npm publish --access public           # v0.1.2; prepublishOnly runs the smoke gate
+2. brew install mcp-publisher            # or the curl/tar one-liner from the quickstart
+3. Log in via DNS (uses the PRIVATE key from key.pem):
+   PRIVATE_KEY="$(openssl pkey -in key.pem -noout -text | grep -A3 'priv:' | tail -n +2 | tr -d ' :\n')"
+   mcp-publisher login dns --domain getplexa.com --private-key "${PRIVATE_KEY}"
+4. mcp-publisher publish                 # reads ./server.json (name com.getplexa/mcp)
 5. Verify:
-   curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.plexa-xyz/mcp"
+   curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.getplexa/mcp"
 ```
-- **server.json `name` MUST equal package.json `mcpName`** (`io.github.plexa-xyz/mcp`) — both set.
-- The `io.github.plexa-xyz/` prefix requires GitHub auth as that org. You own plexa-xyz (agent repo).
-- **Branded-domain alternative (optional):** `com.getplexa/mcp` via **DNS auth** (you control
-  getplexa.com DNS in Cloudflare). Nicer brand, but adds a DNS TXT verification step. To switch:
-  change `mcpName` (package.json) + `name` (server.json) to `com.getplexa/mcp`, `mcp-publisher
-  login dns --domain getplexa.com`, re-publish. Default kept as `io.github.plexa-xyz/mcp` (simpler).
+- **server.json `name` MUST equal package.json `mcpName`** (`com.getplexa/mcp`) — both set ✅.
+- Alternative to DNS (you control the Pages site): **HTTP auth** — host `v=MCPv1; k=ed25519; p=…`
+  at `https://getplexa.com/.well-known/mcp-registry-auth`, then `mcp-publisher login http --domain
+  getplexa.com --private-key …`. Same keypair. Use whichever is easier; DNS chosen.
 
 ## 2. Smithery (smithery.ai) [M for file shape; submit is account-gated]
 

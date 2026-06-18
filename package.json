@@ -1,7 +1,7 @@
 {
   "name": "@getplexa/mcp",
   "version": "0.1.2",
-  "mcpName": "io.github.plexa-xyz/mcp",
+  "mcpName": "com.getplexa/mcp",
   "description": "MCP server for Plexa — the x402-native economic-safety API for trading agents. Adds plexa_quote (executable price) and plexa_pretrade_check (rug/honeypot/liquidity verdict) tools to any MCP client, paid per call in USDC. Client-only.",
   "license": "MIT",
   "homepage": "https://getplexa.com",
