@@ -1,0 +1,113 @@
+{
+  "_source": "LIVE https://api.getplexa.com 402 PAYMENT-REQUIRED header \u2192 extensions.bazaar.schema.properties.input.properties.body",
+  "_captured": "2026-07-26T11:56:43Z",
+  "_note": "Since P7 the published schema IS the enforced validator (derived, not hand-copied). Verified the same run against the source of truth in ~/plexa: src/quote/schema.ts, src/pretrade/schema.ts, src/engine/chains.ts ACCEPTED_CHAIN_VALUES (9). Re-capture with the command in the test docstring.",
+  "quote": {
+    "type": "object",
+    "required": [
+      "tokenIn",
+      "tokenOut"
+    ],
+    "additionalProperties": false,
+    "anyOf": [
+      {
+        "required": [
+          "sizeIn"
+        ]
+      },
+      {
+        "required": [
+          "sizeUSD"
+        ]
+      }
+    ],
+    "properties": {
+      "tokenIn": {
+        "type": "string",
+        "pattern": "^0x[0-9a-fA-F]{40}$",
+        "description": "ERC-20 being SOLD. 0x + 40 hex (see `pattern`) \u2014 a symbol like \"USDC\" is rejected with 400."
+      },
+      "tokenOut": {
+        "type": "string",
+        "pattern": "^0x[0-9a-fA-F]{40}$",
+        "description": "ERC-20 being BOUGHT. 0x + 40 hex (see `pattern`) \u2014 a symbol like \"WETH\" is rejected with 400."
+      },
+      "sizeIn": {
+        "type": "string",
+        "pattern": "^(?:0\\.\\d*[1-9]\\d*|[1-9]\\d*(?:\\.\\d+)?)$",
+        "maxLength": 78,
+        "description": "Trade size as a human amount of tokenIn, e.g. \"1.5\" for 1.5 WETH. A STRING, not a number. At least one of sizeIn / sizeUSD is required; if BOTH are sent, sizeUSD wins and sizeIn is ignored."
+      },
+      "sizeUSD": {
+        "type": "string",
+        "pattern": "^(?:0\\.\\d*[1-9]\\d*|[1-9]\\d*(?:\\.\\d+)?)$",
+        "maxLength": 78,
+        "description": "Trade size as a USD notional, e.g. \"5000\". A STRING, not a number; positive, no thousands separator (\"5,000\" is rejected) and no exponent (\"5e3\" is rejected) \u2014 see `pattern`. At least one of sizeIn / sizeUSD is required; if BOTH are sent, sizeUSD wins."
+      },
+      "chain": {
+        "type": "string",
+        "enum": [
+          "base",
+          "polygon",
+          "matic",
+          "arbitrum",
+          "arbitrum-one",
+          "arb",
+          "eip155:8453",
+          "eip155:137",
+          "eip155:42161"
+        ],
+        "description": "Optional, default \"base\". One of: base | polygon | matic | arbitrum | arbitrum-one | arb | eip155:8453 | eip155:137 | eip155:42161 \u2014 case-sensitive (see `enum`). This is the chain the QUOTE is computed on; the networks you may PAY on (including Solana) are a separate list in `accepts[]`."
+      }
+    },
+    "examples": [
+      {
+        "tokenIn": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "tokenOut": "0x4200000000000000000000000000000000000006",
+        "sizeUSD": "5000",
+        "chain": "base"
+      }
+    ]
+  },
+  "pretrade": {
+    "type": "object",
+    "required": [
+      "token"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "token": {
+        "type": "string",
+        "pattern": "^0x[0-9a-fA-F]{40}$",
+        "description": "ERC-20 to vet before buying. 0x + 40 hex (see `pattern`) \u2014 a symbol like \"WETH\" is rejected with 400."
+      },
+      "sizeUSD": {
+        "type": "string",
+        "pattern": "^(?:0\\.\\d*[1-9]\\d*|[1-9]\\d*(?:\\.\\d+)?)$",
+        "maxLength": 78,
+        "description": "Optional USD notional for the executable-quote sub-result, default \"1000\". A STRING, not a number; positive, no thousands separator (\"1,000\" is rejected) \u2014 see `pattern`."
+      },
+      "chain": {
+        "type": "string",
+        "enum": [
+          "base",
+          "polygon",
+          "matic",
+          "arbitrum",
+          "arbitrum-one",
+          "arb",
+          "eip155:8453",
+          "eip155:137",
+          "eip155:42161"
+        ],
+        "description": "Optional, default \"base\". One of: base | polygon | matic | arbitrum | arbitrum-one | arb | eip155:8453 | eip155:137 | eip155:42161 \u2014 case-sensitive (see `enum`). The safety flags are Base-tuned, so a non-base value currently answers 422 rather than returning Base-calibrated flags for another chain."
+      }
+    },
+    "examples": [
+      {
+        "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "sizeUSD": "1000"
+      }
+    ]
+  }
+}
