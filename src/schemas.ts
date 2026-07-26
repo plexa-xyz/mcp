@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCEPTED_CHAIN_SPELLINGS } from "./chains.js";
 
 /**
  * MCP tool input schemas + LLM-facing descriptions. These descriptions are what
@@ -21,23 +22,24 @@ export const quoteInputShape = {
     .string()
     .optional()
     .describe(
-      'Trade size as a human amount of tokenIn, e.g. "1.5" for 1.5 WETH. ' +
-        "Provide EXACTLY ONE of sizeIn or sizeUSD.",
+      'Trade size as a human amount of tokenIn, e.g. "1.5" for 1.5 WETH. A STRING, not a number. ' +
+        "Provide at least one of sizeIn or sizeUSD; if you send both, sizeUSD wins and sizeIn is ignored.",
     ),
   sizeUSD: z
     .string()
     .optional()
     .describe(
-      'Trade size as a USD notional, e.g. "5000". Provide EXACTLY ONE of sizeIn or sizeUSD.',
+      'Trade size as a USD notional, e.g. "5000". A STRING, not a number; positive, no thousands ' +
+        'separator ("5,000" is rejected) and no exponent. Provide at least one of sizeIn or sizeUSD; ' +
+        "if you send both, sizeUSD wins.",
     ),
   chain: z
     .string()
     .optional()
     .describe(
-      'Optional chain override for THIS quote: "base", "polygon", or "arbitrum" ' +
-        '(or CAIP-2 "eip155:8453"/"eip155:137"/"eip155:42161"). Omit to use the ' +
-        "server's configured chain (CHAIN env, default base). Payment is always " +
-        "made on the configured chain regardless of this override.",
+      `Optional chain override for THIS quote. Accepted: ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")} ` +
+        "(case is normalized for you). Omit to use the server's configured chain (CHAIN env, " +
+        "default base). Payment is always made on the configured chain regardless of this override.",
     ),
 } as const;
 
@@ -58,7 +60,16 @@ export const pretradeInputShape = {
     .string()
     .optional()
     .describe(
-      'Optional USD notional for the executable-quote sub-result, e.g. "1000" (default 1000).',
+      'Optional USD notional for the executable-quote sub-result, e.g. "1000" (default 1000). ' +
+        'A STRING, not a number; positive, no thousands separator ("1,000" is rejected).',
+    ),
+  chain: z
+    .string()
+    .optional()
+    .describe(
+      `Optional. The endpoint accepts ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}, but the safety flags ` +
+        "are Base-tuned, so anything other than base currently answers 422 rather than returning " +
+        "Base-calibrated flags for another chain. Omit unless you know why you need it.",
     ),
 } as const;
 
@@ -83,4 +94,5 @@ export interface QuoteToolArgs {
 export interface PretradeToolArgs {
   token: string;
   sizeUSD?: string;
+  chain?: string;
 }

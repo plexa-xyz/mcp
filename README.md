@@ -69,7 +69,7 @@ All configuration is via environment variables (set in the `env` block of your M
 |---|---|---|
 | `PLEXA_BASE_URL` | `https://api.getplexa.com` | The public API. The real URL — not a secret. |
 | `AGENT_WALLET_KEY` | *(none)* | **Required to pay.** Funded wallet private key — pays per call and signs locally. Plexa never receives it. Without it, tools return a clear `402`. |
-| `CHAIN` | `base` | `base` \| `polygon` \| `arbitrum`. The chain your wallet is funded on; quotes and payment default to it. `plexa_pretrade_check` is Base-only today. |
+| `CHAIN` | `base` | `base` \| `polygon` \| `arbitrum` (aliases `matic`, `arb`, `arbitrum-one` and CAIP-2 `eip155:8453`/`137`/`42161` also work; case is normalized). The chain your wallet is funded on; quotes and payment default to it. `plexa_pretrade_check` is Base-only today — other chains answer 422. |
 
 **Funding.** Use a **dedicated, low-balance wallet** with a little USDC on `CHAIN` to pay per call
 (quotes $0.02, checks $0.05). The wallet signs an EIP-3009 USDC authorization per request; Plexa returns

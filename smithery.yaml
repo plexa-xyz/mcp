@@ -20,7 +20,7 @@ startCommand:
       CHAIN:
         type: string
         title: Chain
-        enum: [base, polygon, arbitrum]
+        enum: [base, polygon, matic, arbitrum, arbitrum-one, arb, "eip155:8453", "eip155:137", "eip155:42161"]
         default: base
   commandFunction: |
     (config) => ({

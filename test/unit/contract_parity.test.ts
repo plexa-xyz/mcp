@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import Ajv from "ajv";
+import { Ajv } from "ajv";
 import { runQuoteTool, runPretradeTool } from "../../src/tools.js";
-import { CHAINS } from "../../src/chains.js";
+import { CHAINS, chainKeyFrom } from "../../src/chains.js";
 
 /**
  * T-ПАРИТЕТ (W7) — этот пакет НЕ должен отбивать то, что API принимает, и НЕ
@@ -23,8 +23,10 @@ import { CHAINS } from "../../src/chains.js";
  *   3. единственное разрешённое расхождение — нормализация РЕГИСТРА `chain`
  *      ("Base" → "base"): здесь пакет намеренно мягче API, и это проверяется
  *      отдельным assert'ом, а не молчаливым исключением;
- *   4. список chain пакета == enum валидатора.
- * Чего НЕ утверждает: ничего про ответы API, про оплату, про MCP-транспорт.
+ *   4. `chainKeyFrom` принимает РОВНО те значения chain, что и enum валидатора,
+ *      и каждое из них резолвится в сеть, которую пакет умеет оплачивать.
+ * Чего НЕ утверждает: ничего про ответы API, про оплату, про MCP-транспорт,
+ * про поведение сервера после 200 (в т.ч. 422 у pretrade на не-base).
  *
  * Источник контракта — снимок ЖИВОГО прод-402 (P7 сделал публикуемую схему
  * дериватом валидатора, поэтому снимок == валидатор). Пересъёмка:
@@ -152,9 +154,21 @@ describe("T-паритет: вердикт пакета == вердикт вал
     expect(apiAcceptsQuote(sent!)).toBe(true);
   });
 
-  it("список chain пакета == enum валидатора API", () => {
-    const pkgAliases = Object.keys(CHAINS);
-    const pkgCaip2 = Object.values(CHAINS).map((c: { caip2: string }) => c.caip2);
-    expect(new Set([...pkgAliases, ...pkgCaip2])).toEqual(new Set(CHAIN_ENUM));
+  // Инвариант формулируется ПОВЕДЕНЧЕСКИ: не «ключи CHAINS == enum» (алиасы —
+  // это входные написания одной и той же сети, а не отдельные сети), а «пакет
+  // принимает ровно те значения chain, что и валидатор API».
+  it("chainKeyFrom принимает ВСЕ 9 значений enum валидатора и отвергает чужое", () => {
+    const rejected = CHAIN_ENUM.filter((v) => chainKeyFrom(v) === null);
+    expect(rejected).toEqual([]);
+    for (const junk of ["ethereum", "base-mainnet", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", ""]) {
+      expect({ junk, key: chainKeyFrom(junk) }).toEqual({ junk, key: null });
+    }
+  });
+
+  it("каждое значение enum резолвится в сеть, которую пакет умеет оплачивать", () => {
+    for (const v of CHAIN_ENUM) {
+      const key = chainKeyFrom(v);
+      expect({ v, known: key !== null && key in CHAINS }).toEqual({ v, known: true });
+    }
   });
 });

@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { QuoteToolArgs, PretradeToolArgs } from "./schemas.js";
 import type { EndpointCaller } from "./client.js";
-import { chainKeyFrom, type ChainKey } from "./chains.js";
+import { chainKeyFrom, ACCEPTED_CHAIN_SPELLINGS, type ChainKey } from "./chains.js";
 
 /**
  * MCP tool handlers — THIN adapters over the paid HTTP endpoints. The endpoint
@@ -71,20 +71,31 @@ export async function runQuoteTool(
 ): Promise<CallToolResult> {
   const hasIn = args.sizeIn !== undefined && args.sizeIn !== "";
   const hasUsd = args.sizeUSD !== undefined && args.sizeUSD !== "";
-  if (hasIn === hasUsd) {
-    return err("plexa_quote: provide EXACTLY ONE of sizeIn or sizeUSD.");
+  // P9: mirror the endpoint contract, do not invent a stricter one. /v1/quote
+  // requires AT LEAST ONE size and, since P4, accepts both (sizeUSD wins). The
+  // old "exactly one" refusal blocked the call CLIENT-SIDE — the request never
+  // reached us, so it left no trace and could not even be diagnosed from logs.
+  if (!hasIn && !hasUsd) {
+    return err("plexa_quote: provide at least one of sizeIn or sizeUSD (if both, sizeUSD wins).");
   }
   // chain: per-call override (validated) → else the server's configured chain.
   let chain: ChainKey = ctx.chain;
   if (args.chain !== undefined && args.chain !== "") {
     const k = chainKeyFrom(args.chain);
-    if (!k) return err(`plexa_quote: unknown chain "${args.chain}" (use base|polygon|arbitrum or CAIP-2).`);
+    if (!k) {
+      return err(
+        `plexa_quote: unknown chain "${args.chain}" (accepted: ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}).`,
+      );
+    }
     chain = k;
   }
   const body = {
     tokenIn: args.tokenIn,
     tokenOut: args.tokenOut,
-    ...(hasIn ? { sizeIn: args.sizeIn } : { sizeUSD: args.sizeUSD }),
+    // both are forwarded verbatim when both are given — the endpoint applies the
+    // documented precedence (sizeUSD wins, sizeIn ignored) and says so in `note`.
+    ...(hasIn ? { sizeIn: args.sizeIn } : {}),
+    ...(hasUsd ? { sizeUSD: args.sizeUSD } : {}),
     // omit `chain` on base to keep requests byte-identical to legacy base-only clients
     ...(chain !== "base" ? { chain } : {}),
   };
@@ -104,10 +115,24 @@ export async function runPretradeTool(
         `Set CHAIN=base to use it, or use plexa_quote on ${ctx.chain}.`,
     );
   }
+  // P9: `chain` is now advertised in the tool shape, so it must actually be
+  // forwarded — a documented field the adapter silently drops is the same class
+  // of lie this slice exists to remove. Unknown spellings are refused here for
+  // the same reason as in quote: the endpoint's enum would refuse them too.
+  let chain: ChainKey = "base";
+  if (args.chain !== undefined && args.chain !== "") {
+    const k = chainKeyFrom(args.chain);
+    if (!k) {
+      return err(
+        `plexa_pretrade_check: unknown chain "${args.chain}" (accepted: ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}).`,
+      );
+    }
+    chain = k;
+  }
   const body = {
     token: args.token,
     ...(args.sizeUSD !== undefined && args.sizeUSD !== "" ? { sizeUSD: args.sizeUSD } : {}),
-    chain: "base" as const,
+    chain,
   };
   return callOrError(call, "/v1/pretrade/check", body, "pretrade/check");
 }

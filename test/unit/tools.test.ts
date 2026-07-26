@@ -32,11 +32,29 @@ describe("plexa_quote tool (thin adapter)", () => {
     expect(calls.length).toBe(0);
   });
 
-  it("rejects when BOTH sizes are provided (exactly-one rule)", async () => {
+  // P9: the adapter mirrors the ENDPOINT contract, it does not invent a stricter
+  // one. /v1/quote accepts both sizes since P4 (sizeUSD wins, sizeIn ignored, the
+  // response carries a `note`). The old client-side refusal blocked the call
+  // before HTTP, so it never even reached our logs.
+  it("forwards BOTH sizes verbatim — the endpoint applies precedence, not us", async () => {
     const { call, calls } = recorder({ status: 200, json: {} });
     const r = await runQuoteTool({ tokenIn: "0xA", tokenOut: "0xB", sizeIn: "1", sizeUSD: "5" }, call, BASE);
-    expect(r.isError).toBe(true);
-    expect(calls.length).toBe(0);
+    expect(r.isError).toBeFalsy();
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.body).toEqual({ tokenIn: "0xA", tokenOut: "0xB", sizeIn: "1", sizeUSD: "5" });
+  });
+
+  it("forwards the chain aliases the endpoint accepts (matic / arb / arbitrum-one)", async () => {
+    for (const [alias, expected] of [
+      ["matic", "polygon"],
+      ["arb", "arbitrum"],
+      ["arbitrum-one", "arbitrum"],
+    ] as const) {
+      const { call, calls } = recorder({ status: 200, json: {} });
+      const r = await runQuoteTool({ tokenIn: "0xA", tokenOut: "0xB", sizeUSD: "5", chain: alias }, call, BASE);
+      expect({ alias, isError: r.isError ?? false }).toEqual({ alias, isError: false });
+      expect({ alias, chain: (calls[0]!.body as { chain?: string }).chain }).toEqual({ alias, chain: expected });
+    }
   });
 
   it("omits chain on base but forwards it on non-base (byte-identical base requests)", async () => {
