@@ -11,3 +11,4 @@ dist/
 # DNS/HTTP registry-auth private key (mcp-publisher) — public key goes in DNS, private stays local
 *.pem
 mcp-registry-auth
+key.pem
