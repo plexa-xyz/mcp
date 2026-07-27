@@ -76,9 +76,10 @@ export const pretradeInputShape = {
 export const PRETRADE_TOOL_DESCRIPTION =
   "Economic-safety verdict for a token on Base before buying it: ok / caution / avoid " +
   "with human-readable reasons and a confidence rating. Combines liquidity structure, " +
-  "holder concentration (computed only for tokens whose full transfer history fits one call — " +
-  "~9 days of Base history; older tokens return that flag as \"unknown\" with an explicit " +
-  "reason, never a clean default), token age, fee-on-transfer/honeypot fingerprints, and oracle/" +
+  "holder concentration (ANY token age: top-1/top-10 share of supply computed from holder " +
+  "balances and on-chain totalSupply; the data age travels in the response, and a vendor " +
+  "outage answers \"unknown\" with an explicit reason, never a clean default), token age, " +
+  "fee-on-transfer/honeypot fingerprints, and oracle/" +
   "price sanity, plus an executable quote. " +
   "Call this to screen a token for rug / honeypot / trap risk before an agent trades it. " +
   "Base-only today (configure the server with CHAIN=base to use it). " +
