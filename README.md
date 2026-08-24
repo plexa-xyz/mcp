@@ -12,7 +12,7 @@ the x402-native **economic-safety layer for trading agents** — paid per call i
 | Tool | Wraps | Price | Returns |
 |---|---|---|---|
 | `plexa_quote` | `POST /v1/quote` | $0.02 | **Executable** fill price under size (not mid/spot), price impact (bps), realizable depth, per-leg route, worst-case slippage, confidence — from canonical on-chain quoters on Base, Polygon & Arbitrum. |
-| `plexa_pretrade_check` | `POST /v1/pretrade/check` | $0.05 | Economic-safety verdict `ok` / `caution` / `avoid` + reasons + confidence, plus an executable quote. (Base-only today.) |
+| `plexa_pretrade_check` | `POST /v1/pretrade/check` | $0.05 | Two levels. **`verdict`**: `avoid` only when a listed trap is *proven* on-chain at that block (no pool to exit into · the counter-asset pot is under 5% of your size, and the pot is a hard upper bound on what a sale can return · the token's own trading gate is off), `clear` otherwise — `clear` means *no provable trap*, **not** "safe". **`risk_profile`**: age, holder concentration, liquidity depth incl. `exitLiquidityUsd`, oracle availability, transfer limits — as data you weigh, not as a rating. Plus reasons, confidence and an executable quote. (Base-only today.) |
 
 It is a **thin client of the public API** (`https://api.getplexa.com`) — it pays a `402` automatically,
 signs the USDC authorization **locally** with your wallet, and never sees your key. The liquidity engine
@@ -99,6 +99,71 @@ Once configured, just ask your agent naturally — it will call the tools:
 
 The agent calls `plexa_pretrade_check` (verdict + reasons) and `plexa_quote` (executable price under
 $500), pays $0.05 + $0.02 in USDC automatically, and answers with real on-chain economics.
+
+## What comes back
+
+Beyond `verdict` / `triggers` / `risk_profile` / `liquidityCoverage`, every pre-trade
+response carries six blocks of context. Live capture, WETH, **2026-08-20T14:46:29Z**, Base block
+**50223921** — the `note` string each block carries is long and is cut here, nothing else is:
+
+```json
+{
+ "identity": {
+  "name": "Wrapped Ether",
+  "symbol": "WETH",
+  "decimals": 18,
+  "totalSupplyRaw": "239296586519181917702210",
+  "totalSupply": 239296.58651918193
+ },
+ "valuation": {
+  "fdvExecutableUsd": 543916397.6557496,
+  "basis": "totalSupply(this chain) x executablePrice(at sizeUSD)"
+ },
+ "ownership": {
+  "ownerAddress": null,
+  "ownerRenounced": null,
+  "isMintable": false,
+  "creatorAddress": "0xe8a3ecea7d6a688ee903173024225357ddf29e93",
+  "creatorBalance": 0.000289172466091074,
+  "creatorSharePct": 1.208427041511075e-07
+ },
+ "dormancy": {
+  "topHolderIdleDays": null,
+  "lastTopHolderMoveBlock": null,
+  "headBlock": null
+ },
+ "market": {
+  "priceUsdSpot": 2277.76,
+  "volume24hUsd": 551324354.8699999,
+  "marketCapUsd": 542587444,
+  "holderCount": 5223863
+ },
+ "sources": {
+  "*": "measured",
+  "risk_profile.concentration": "unavailable:holder-axis-produced-nothing",
+  "flags.F_CONC": "unavailable:holder-axis-produced-nothing",
+  "valuation": "derived:identity.totalSupply*quote.executablePrice",
+  "dormancy": "unavailable:holder-axis-produced-no-block",
+  "ownership.creatorAddress": "derived:sender-of-first-transfer",
+  "ownership.isMintable": "derived:mint-selector-in-bytecode",
+  "market": "vendor:dexscreener+goplus",
+  "market.priceUsdSpot": "vendor:dexscreener",
+  "market.volume24hUsd": "vendor:dexscreener",
+  "market.marketCapUsd": "vendor:dexscreener",
+  "market.holderCount": "vendor:goplus"
+ }
+}
+```
+
+🔴 **`sources` is the map of who said what.** `measured` — ours, read off the chain on
+this call. `derived:<formula>` — ours, computed from other fields of this same response.
+`vendor:<name>` — somebody else's number, republished and signed as theirs.
+`unavailable:<reason>` — no value, **and the reason why**. That last one is the point:
+a missing number that names its own gap cannot be mistaken for a clean result.
+
+Two numbers that look like duplicates and are not: `valuation.fdvExecutableUsd` is
+THIS chain's supply at the price your size executes at; `market.marketCapUsd` is the
+vendor's global figure. For a bridged token ours is legitimately smaller.
 
 ---
 

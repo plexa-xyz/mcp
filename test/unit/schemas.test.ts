@@ -26,4 +26,17 @@ describe("MCP tool input schemas", () => {
     expect(PRETRADE_TOOL_DESCRIPTION).toContain("$0.05");
     expect(PRETRADE_TOOL_DESCRIPTION).toMatch(/not financial advice/i);
   });
+
+  /**
+   * P18 — this description is the ONE place the confidence semantics are typed by
+   * hand: the server derives them from a single constant, but this package cannot
+   * import from the server. The duplicate therefore gets a guard. An agent reading
+   * this tool must be told not to gate on `confidence` — otherwise the asymmetry
+   * is invisible to exactly the consumer it was built for.
+   */
+  it("tells an agent NOT to gate on confidence at avoid (P18 asymmetry)", () => {
+    expect(PRETRADE_TOOL_DESCRIPTION).toMatch(/avoid[\s\S]{0,200}always .?high.?/i);
+    expect(PRETRADE_TOOL_DESCRIPTION).toMatch(/do NOT gate on it/);
+    expect(PRETRADE_TOOL_DESCRIPTION).toMatch(/clear[\s\S]{0,160}how complete the\s+checks were/i);
+  });
 });
