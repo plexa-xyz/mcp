@@ -138,6 +138,11 @@ export const PRETRADE_TOOL_DESCRIPTION =
   // P60 — шесть блоков контекста (P50/P52). До этой правки описание обрывалось на
   // liquidityCoverage: агент не знал, что в ответе есть identity/valuation/
   // ownership/dormancy/market и, главное, карта источников.
+  // P61 — конверт ответа именами полей: агент должен знать состав ДО вызова.
+  "RESPONSE ENVELOPE: `chain`, `token`, `verdict`, `triggers`, `confidence`, `reasons`, " +
+  "`risk_profile`, `flags` (the five raw signals behind the axes), `quote`, `sizeUSD`, " +
+  "`disclaimer`, `ts` (when we computed it, epoch ms), `validUntil`, `coverage`, " +
+  "`liquidityCoverage`, plus the six context blocks below. " +
   "CONTEXT BLOCKS beyond the verdict: `identity` (name, symbol, decimals, totalSupply read " +
   "straight from the token contract at this block, not from a listing database); " +
   "`valuation.fdvExecutableUsd` (fully-diluted value at the price YOUR size executes at — " +
