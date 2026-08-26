@@ -62,6 +62,14 @@ export const QUOTE_TOOL_DESCRIPTION =
   "It is a statement about when WE recompute, not a promise that the market held still. " +
   "Cost: $0.02 USDC per call via x402 (paid automatically by the configured wallet). " +
   "FIRST CALL FROM A NEW WALLET IS FREE: the full response, every field, same engine as a paid call — only the COUNT is limited (one per wallet, shared across both endpoints). Sign the x402 payment as usual; nothing is settled on-chain for that first call. " +
+  // P66 — рыночная сверка: агент видит и наше число, и чужое, и разницу.
+  "MARKET CROSS-CHECK: every quote also carries `marketRoute` {source, amountOut, impactBps, " +
+  "splitTop[{venue, share}]} — what an aggregator offers for the SAME input in the same minute — plus " +
+  "`divergenceBps` (how far OUR output is from it; negative means we give less) and `singleRouteOnly`. " +
+  "`singleRouteOnly: true` means the gap exceeded the threshold: the market filled by SPLITTING the order " +
+  "or on a venue outside our coverage, while we answer with the best SINGLE route. We do NOT substitute " +
+  "their number for ours — you get both and the difference, and the decision stays yours. If the aggregator " +
+  "is silent, `marketRoute` is null and `marketRouteUnavailable` names the reason; the quote itself is unaffected. " +
   "Returns informational market data, NOT financial advice.";
 
 /** plexa_pretrade_check — wraps POST /v1/pretrade/check (Base-only today) */
