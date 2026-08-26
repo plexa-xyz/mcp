@@ -47,7 +47,10 @@ export const QUOTE_TOOL_DESCRIPTION =
   "Get EXECUTABLE on-chain liquidity for a swap (Base / Polygon / Arbitrum) before trading: the real " +
   "fill price under a given size (not the mid/spot quote), price impact in bps, " +
   "realizable depth, the route (per-leg dex/pool/fee), worst-case slippage, and a confidence rating. " +
-  "Sources Uniswap v3 + Aerodrome/Algebra via canonical on-chain quoters. " +
+  "Sources Uniswap v3, Aerodrome, Aerodrome Slipstream (concentrated liquidity) and Uniswap v4 " +
+  "via canonical on-chain quoters — v4 is SIMULATED per pool through the canonical V4Quoter so hooks " +
+  "execute; a pool whose hook rejects the simulation is left out of the route rather than guessed at. " +
+  "On Polygon and Arbitrum the quoters are Uniswap v3 and Algebra (QuickSwap, Camelot). " +
   "Call this when an agent needs to know what price a swap of a specific size will " +
   "ACTUALLY execute at, especially for thin/long-tail tokens. " +
   // P16: `spotPrice` перестал быть числом всегда — и это надо было сказать раньше
