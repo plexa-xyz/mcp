@@ -7,7 +7,7 @@
   "homepage": "https://getplexa.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/plexa-xyz/mcp.git"
+    "url": "git+https://github.com/plexa-xyz/mcp.git"
   },
   "bugs": "https://github.com/plexa-xyz/mcp/issues",
   "keywords": [
