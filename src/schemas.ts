@@ -61,7 +61,7 @@ export const QUOTE_TOOL_DESCRIPTION =
   "Every response carries `validUntil` (epoch ms): asking again before it returns the same answer. " +
   "It is a statement about when WE recompute, not a promise that the market held still. " +
   "Cost: $0.02 USDC per call via x402 (paid automatically by the configured wallet). " +
-  "FIRST CALL FROM A NEW WALLET IS FREE: the full response, every field, same engine as a paid call — only the COUNT is limited (one per wallet, shared across both endpoints). Sign the x402 payment as usual; nothing is settled on-chain for that first call. " +
+  "FIRST CALL FROM A NEW WALLET IS FREE: the full response, every field, same engine as a paid call — only the COUNT is limited (one per wallet, shared across both endpoints). Sign the x402 payment as usual; nothing is settled on-chain for that first call. You do not have to take that on trust: every 200 response carries `freeTrialApplied` — true when THAT call was served free, false when it was billed. " +
   // P66 — рыночная сверка: агент видит и наше число, и чужое, и разницу.
   "MARKET CROSS-CHECK: every quote also carries `marketRoute` {source, amountOut, impactBps, " +
   "splitTop[{venue, share}]} — what an aggregator offers for the SAME input in the same minute — plus " +
@@ -70,6 +70,23 @@ export const QUOTE_TOOL_DESCRIPTION =
   "or on a venue outside our coverage, while we answer with the best SINGLE route. We do NOT substitute " +
   "their number for ours — you get both and the difference, and the decision stays yours. If the aggregator " +
   "is silent, `marketRoute` is null and `marketRouteUnavailable` names the reason; the quote itself is unaffected. " +
+  /**
+   * P74 — СЛОВАРЬ КОДОВ ФЛАГОВ. До этого слайса коды `flags[].code` не были
+   * описаны нигде: агент, читающий только документацию, узнавал их опытным путём.
+   * Пакет — отдельное дерево и `src/` продукта импортировать не может, поэтому
+   * список держится МОСТОМ: тест `p74_venue_outliers` в репозитории Plexa
+   * сверяет его с `QUOTE_FLAG_SEMANTICS` и краснеет на расхождении.
+   */
+  "FLAG VOCABULARY (`flags[].code`, closed list): NO_ROUTE — nothing we cover could fill this pair at this size. " +
+  "SINGLE_POOL — one venue priced it, so no independent cross-check exists in this answer. " +
+  "THIN_LIQUIDITY — the book is thin relative to your size. " +
+  "SOURCE_DIVERGENCE — the venues disagree with each other; on a pair holding both a deep pool and dust pools that is normal dispersion, NOT proof of error. " +
+  "HIGH_IMPACT — impact above 500 bps at THIS size; the size is the cause, not the token. " +
+  "MULTI_HOP_ONLY — no direct pool, so two fees and two impacts apply. " +
+  "SPOT_REFERENCE_DEGRADED — no defensible mid, so spotPrice/priceImpactBps/worstCaseSlippageBps are null. " +
+  "DEGENERATE_POOL_EXCLUDED — a pool offering more output than the whole supply of the output token was dropped from the route set. " +
+  "MARKET_DIVERGENCE — our output differs from the aggregator by more than the threshold. " +
+  "`severity` is info|warn|critical and says how much the flag should weigh, not how bad the token is. " +
   "Returns informational market data, NOT financial advice.";
 
 /** plexa_pretrade_check — wraps POST /v1/pretrade/check (Base-only today) */
@@ -86,14 +103,18 @@ export const pretradeInputShape = {
     .string()
     .optional()
     .describe(
-      `Optional. The endpoint accepts ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}, but the safety flags ` +
-        "are Base-tuned, so anything other than base currently answers 422 rather than returning " +
-        "Base-calibrated flags for another chain. Omit unless you know why you need it.",
+      `Optional. The endpoint accepts ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}; the safety verdict ` +
+        "is served on base, polygon and arbitrum — every network whose exit-liquidity coverage has been " +
+        "confirmed on-chain. A network outside that list answers 422 rather than a verdict built on an " +
+        "unmeasured pot. Coverage differs per network: the exit pot spans 13 liquidity factories on base, " +
+        "15 on polygon and 10 on arbitrum, plus Uniswap v4 on all three; but on polygon and arbitrum v4 " +
+        "counts toward the pot and NOT toward the price, so there the quote sub-result can be worse than " +
+        "the market while the verdict still sees that liquidity. Omit unless you know why you need it.",
     ),
 } as const;
 
 export const PRETRADE_TOOL_DESCRIPTION =
-  "Two-level economic-safety check for a token on Base before buying it. " +
+  "Two-level economic-safety check for an ERC-20 on Base, Polygon or Arbitrum before buying it. " +
   "LEVEL 1 — verdict: \"avoid\" ONLY when a listed trap is PROVEN on-chain at that block " +
   "(NO_EXIT_VENUE: no pool exists to sell back into; EXIT_LIQUIDITY_DRAINED: the counter-asset " +
   "pot is smaller than 5% of the size you asked about — the pot is an upper bound on what a " +
@@ -103,8 +124,9 @@ export const PRETRADE_TOOL_DESCRIPTION =
   "LEVEL 2 — risk_profile: token age, holder concentration (ANY token age: top-1/top-10 share " +
   "of supply computed from holder balances and on-chain totalSupply; the data age travels in " +
   "the response, and a vendor outage answers \"unknown\" with an explicit reason, never a clean " +
-  "default), liquidity structure including exitLiquidityUsd (the pot a sell would be paid " +
-  "from), oracle availability, and fee-on-transfer / blacklist / limit fingerprints — reported " +
+  "default), liquidity structure including exitLiquidityUsd (the dollars a sell can actually " +
+  "reach, across up to TWO hops: pairs against WETH/USDC directly, plus pairs against any other " +
+  "counter asset whose own exit we confirmed — see EXIT MEASURABILITY below), oracle availability, and fee-on-transfer / blacklist / limit fingerprints — reported " +
   "as measured DATA with plain-language notes, not as severities. Weigh them yourself: on 40 " +
   "outcome-labelled Base tokens those structural factors marked live and dead tokens at the " +
   "same rate, which is why they no longer produce a verdict. " +
@@ -134,6 +156,21 @@ export const PRETRADE_TOOL_DESCRIPTION =
   "the sale — a measurement about that pool, not a gap in our data), and pools left unqueried " +
   "because the scan hit its work cap, flagged by `singletonScanTruncated`. `singletonPoolsSeen` is " +
   "the total found and `singletonPoolsHooked` how many run a hook inside the swap. " +
+  // P68 — второй прыжок: выход, который не проходит через WETH/USDC
+  "ROADS OUT THAT ARE NOT WETH/USDC: a token can be perfectly sellable against some third asset " +
+  "(measured on Base: HALO trades against VIRTUAL, three tokens of one family against ADS, SOGNI " +
+  "against USDT), and until 2026-08-27 the pot did not look there and we called that \"no exit\". " +
+  "`secondHopAssetsSeen` is how many such counter assets the factories list a pool for with this " +
+  "token — enumerated from the factories' own pool-creation events, so no list of \"good\" assets " +
+  "is involved; `secondHopAssetsCounted` how many of those roads we CONFIRMED by quoting that " +
+  "asset's own exit to USDC with our own engine; `secondHopAssetsRejected` how many we could not " +
+  "confirm (they add nothing to the pot AND make the exit inconclusive, never a silent zero); " +
+  "`secondHopTruncated` says more roads existed than the per-call cap; `secondHopUsd` how many " +
+  "dollars of exitLiquidityUsd came from them, and `secondHopAssets` names them as `SYMBOL:usd`. " +
+  "The pot takes the BOTTLENECK of the two hops — the counter asset sitting in the token's pair " +
+  "valued at its own mid, against what that asset's market actually pays for it — never their sum. " +
+  "This search only runs when the WETH/USDC pot is below the drain floor: above it another road " +
+  "cannot change the answer. " +
   "`asOfBlockFirst` and `asOfBlock` are the Base blocks at the start and end of the liquidity " +
   "reads: equal means the axis was read inside one block and is reproducible there, different " +
   "means no single block describes it and the gap is the size of that uncertainty. " +
@@ -174,7 +211,7 @@ export const PRETRADE_TOOL_DESCRIPTION =
   "v2 since 2026-08-01: the old ok / caution / avoid scale is gone. " +
   "Base-only today (configure the server with CHAIN=base to use it). " +
   "Cost: $0.05 USDC per call via x402 (paid automatically by the configured wallet). " +
-  "FIRST CALL FROM A NEW WALLET IS FREE: the full response, every field, same engine as a paid call — only the COUNT is limited (one per wallet, shared across both endpoints). Sign the x402 payment as usual; nothing is settled on-chain for that first call. " +
+  "FIRST CALL FROM A NEW WALLET IS FREE: the full response, every field, same engine as a paid call — only the COUNT is limited (one per wallet, shared across both endpoints). Sign the x402 payment as usual; nothing is settled on-chain for that first call. You do not have to take that on trust: every 200 response carries `freeTrialApplied` — true when THAT call was served free, false when it was billed. " +
   "Support: support@getplexa.com · https://t.me/getplexa_bot · https://github.com/plexa-xyz · " +
   "https://getplexa.com. " +
   "Heuristic economic signal, NOT financial advice; absence of a proven trap is not a " +

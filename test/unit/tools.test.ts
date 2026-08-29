@@ -104,12 +104,25 @@ describe("plexa_pretrade_check tool (Base-only)", () => {
     expect(r.structuredContent).toMatchObject({ verdict: "ok" });
   });
 
-  it("M6: refuses honestly (no paid call) when server is configured non-base", async () => {
-    const { call, calls } = recorder({ status: 200, json: {} });
-    const r = await runPretradeTool({ token: "0xT" }, call, POLY);
+  /**
+   * P82/W8 — ЗДЕСЬ БЫЛ ASSERT НА ОГРАНИЧЕНИЕ, А НЕ НА НАМЕРЕНИЕ.
+   *
+   * Тест требовал отказа на ЛЮБОЙ сети, кроме base, — то есть охранял состояние
+   * «pretrade только на Base», снятое в P72 живыми пробами. Намерение же другое
+   * и оно не изменилось: НЕ ТРАТИТЬ ДЕНЬГИ на вызов, который эндпоинт заведомо
+   * отобьёт 422. Проверяем его: обслуживаемая сеть проходит, необслуживаемая
+   * отбивается ДО оплаты.
+   */
+  it("M6: обслуживаемая сеть проходит, необслуживаемая отбивается ДО платного вызова", async () => {
+    const { call, calls } = recorder({ status: 200, json: { verdict: "ok" } });
+    const served = await runPretradeTool({ token: "0xT" }, call, POLY);
+    expect(served.isError, "Polygon обслуживается с P72").toBeFalsy();
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.body).toMatchObject({ chain: "polygon" });
+
+    const r = await runPretradeTool({ token: "0xT", chain: "solana" as never }, call, BASE);
     expect(r.isError).toBe(true);
-    expect((r.content[0] as any).text).toContain("Base-only");
-    expect(calls.length).toBe(0); // never spent money on a doomed call
+    expect(calls.length, "на необслуживаемой сети денег не тратим").toBe(1);
   });
 
   it("M6: surfaces 422 honestly", async () => {

@@ -6,19 +6,19 @@
     "url": "https://github.com/plexa-xyz/mcp",
     "source": "github"
   },
-  "version": "0.1.8",
+  "version": "0.1.9",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@getplexa/mcp",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "AGENT_WALLET_KEY",
-          "description": "Funded wallet private key \u2014 pays Plexa per call (x402 USDC) and signs locally. Plexa never receives it. Use a dedicated low-balance wallet.",
+          "description": "Funded wallet private key — pays Plexa per call (x402 USDC) and signs locally. Plexa never receives it. Use a dedicated low-balance wallet.",
           "isRequired": true,
           "isSecret": true,
           "format": "string"

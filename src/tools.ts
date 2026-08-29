@@ -15,7 +15,7 @@ import { chainKeyFrom, ACCEPTED_CHAIN_SPELLINGS, type ChainKey } from "./chains.
 
 /** Static context: which chain this server instance is configured to operate on. */
 export interface ToolContext {
-  /** configured operating chain (CHAIN env); the default quote chain + base-only gate */
+  /** configured operating chain (CHAIN env); the default quote chain + the pretrade served-list gate (P72) */
   chain: ChainKey;
 }
 
@@ -107,24 +107,41 @@ export async function runPretradeTool(
   call: EndpointCaller,
   ctx: ToolContext,
 ): Promise<CallToolResult> {
-  // pretrade is Base-only today. If the server is configured for another chain,
-  // fail HONESTLY (M6) instead of attempting a paid call that the API would 422.
-  if (ctx.chain !== "base") {
+  /**
+   * P72 — СЕТИ, НА КОТОРЫХ ЗАЩИТНАЯ ПОЛОВИНА ОБСЛУЖИВАЕТСЯ.
+   *
+   * Здесь стоял жёсткий отказ на всё, кроме base. С P72 котёл выхода измерен и
+   * подтверждён живым пробоем на Polygon и Arbitrum, и этот отказ стал бы
+   * ЛОЖНЫМ — адаптер запрещал бы вызов, который эндпоинт обслуживает.
+   *
+   * Пакет — отдельное дерево и `src/` продукта импортировать не может, поэтому
+   * список держится МОСТОМ: тест `p72_multichain_pot` в репозитории Plexa
+   * сверяет его с `pretradeReady` реестра и краснеет на расхождении.
+   */
+  const PRETRADE_SERVED: readonly ChainKey[] = ["base", "polygon", "arbitrum"];
+  if (!PRETRADE_SERVED.includes(ctx.chain)) {
     return err(
-      `plexa_pretrade_check is Base-only today, but this server is configured for CHAIN=${ctx.chain}. ` +
-        `Set CHAIN=base to use it, or use plexa_quote on ${ctx.chain}.`,
+      `plexa_pretrade_check is served on ${PRETRADE_SERVED.join(", ")}, but this server is configured for ` +
+        `CHAIN=${ctx.chain}. Set CHAIN to one of them, or use plexa_quote on ${ctx.chain}.`,
     );
   }
   // P9: `chain` is now advertised in the tool shape, so it must actually be
   // forwarded — a documented field the adapter silently drops is the same class
   // of lie this slice exists to remove. Unknown spellings are refused here for
   // the same reason as in quote: the endpoint's enum would refuse them too.
-  let chain: ChainKey = "base";
+  // P72: сеть по умолчанию — та, на которую настроен сервер, а не всегда base.
+  let chain: ChainKey = ctx.chain;
   if (args.chain !== undefined && args.chain !== "") {
     const k = chainKeyFrom(args.chain);
     if (!k) {
       return err(
         `plexa_pretrade_check: unknown chain "${args.chain}" (accepted: ${ACCEPTED_CHAIN_SPELLINGS.join(" | ")}).`,
+      );
+    }
+    if (!PRETRADE_SERVED.includes(k)) {
+      return err(
+        `plexa_pretrade_check is served on ${PRETRADE_SERVED.join(", ")} — "${args.chain}" has no ` +
+          "on-chain-verified exit-liquidity coverage, and the endpoint would answer 422.",
       );
     }
     chain = k;
