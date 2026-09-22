@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { ACCEPTED_CHAIN_SPELLINGS } from "./chains.js";
+/**
+ * P100 — ОБЩИЕ С СЕРВЕРОМ СТРОКИ ПРИЕЗЖАЮТ ГЕНЕРАТОРОМ, А НЕ РУКАМИ.
+ * Файл собирается в репозитории Plexa (`scripts/p100_mcp_contract_build.ts`) и там же
+ * сторожится классом 1: расхождение с сервером краснеет ДО выпуска. Пакет остаётся
+ * отдельным публичным репозиторием (Smithery/Glama, реестр `com.getplexa/mcp`).
+ */
+import { PLEXA_QUOTE_GAS_NOTE, PLEXA_EXIT_ROADS_NOTE } from "./contract.generated.js";
 
 /**
  * MCP tool input schemas + LLM-facing descriptions. These descriptions are what
@@ -57,6 +64,8 @@ export const QUOTE_TOOL_DESCRIPTION =
   "`spotPrice` is NULLABLE: when no reference mid is defensible at this size, `spotPrice` and " +
   "`priceImpactBps` come back null rather than confidently wrong — an impact measured against a " +
   "moving origin is worse than no impact at all. " +
+  // P99 — условие замера цены: строка приезжает из генератора, дословно как в 402/openapi
+  PLEXA_QUOTE_GAS_NOTE +
   // P25
   "Every response carries `validUntil` (epoch ms): asking again before it returns the same answer. " +
   "It is a statement about when WE recompute, not a promise that the market held still. " +
@@ -86,6 +95,9 @@ export const QUOTE_TOOL_DESCRIPTION =
   "SPOT_REFERENCE_DEGRADED — no defensible mid, so spotPrice/priceImpactBps/worstCaseSlippageBps are null. " +
   "DEGENERATE_POOL_EXCLUDED — a pool offering more output than the whole supply of the output token was dropped from the route set. " +
   "MARKET_DIVERGENCE — our output differs from the aggregator by more than the threshold. " +
+  "ROADS_UNREAD — the road search could not enumerate every source of this token's pairs, so a road may exist and stay untried. " +
+  "ROAD_SEARCH_OVER_BUDGET — the road search ran out of its time budget before finishing. " +
+  "ROAD_SEARCH_NOT_RUN — the direct route already paid enough, so no road search was run. " +
   "`severity` is info|warn|critical and says how much the flag should weigh, not how bad the token is. " +
   "Returns informational market data, NOT financial advice.";
 
@@ -156,6 +168,8 @@ export const PRETRADE_TOOL_DESCRIPTION =
   "the sale — a measurement about that pool, not a gap in our data), and pools left unqueried " +
   "because the scan hit its work cap, flagged by `singletonScanTruncated`. `singletonPoolsSeen` is " +
   "the total found and `singletonPoolsHooked` how many run a hook inside the swap. " +
+  "`singletonPoolsHookRefused` is how many of the REFUSED pools had such a hook, and `singletonHookFlags` names its " +
+  "swap permissions — so 'the chain refused' can be read as 'a hook had the right to interfere', not as 'the pool is empty'. " +
   // P68 — второй прыжок: выход, который не проходит через WETH/USDC
   "ROADS OUT THAT ARE NOT WETH/USDC: a token can be perfectly sellable against some third asset " +
   "(measured on Base: HALO trades against VIRTUAL, three tokens of one family against ADS, SOGNI " +
@@ -171,6 +185,57 @@ export const PRETRADE_TOOL_DESCRIPTION =
   "valued at its own mid, against what that asset's market actually pays for it — never their sum. " +
   "This search only runs when the WETH/USDC pot is below the drain floor: above it another road " +
   "cannot change the answer. " +
+  // P83 — что означает ЧИСЛО котла: измерение или нижняя граница
+  "WHAT THE POT NUMBER MEANS. `exitPotBound` is `\"measured\"` when the sweep walked every source " +
+  "it knows about, and `\"lower\"` when it stopped once the drain question was already answered " +
+  "(or hit a work cap, or priced through a venue whose pools are not in the count). A `lower` pot " +
+  "is a FLOOR: the real pot is at least that and we do not claim how much more, so dividing it by " +
+  "your position size gives a floor, not a coverage ratio. `exitPotBoundReason` says why and names " +
+  "the venues; `exitVenuesCounted` lists the venues whose pools actually contributed counter asset; " +
+  "`singletonPoolsDiscovered` and `singletonPoolsUnasked` are the denominator and the remainder of " +
+  "the singleton scan (measured case: 238 pools found, 2 asked, 236 unasked once the floor was " +
+  "cleared). This is a different question from `conclusive`, which says whether the VERDICT is safe " +
+  "to state: unasked pools can only RAISE the pot, so a `lower` pot next to `conclusive: true` is " +
+  "consistent, and a pot that is fully `measured` is exactly what a trap verdict rests on. " +
+  // P88 — вклад v4 в котле: измеренная достижимость вместо эха размера вопроса
+  "THE v4 PART OF THE POT IS NOT A SALE OF YOUR SIZE. A singleton pool (Uniswap v4) shows no " +
+  "reserves, so until 01.09.2026 its contribution was what a sale of the size you asked about " +
+  "returned — capped at about your size, which made `pot / my position` unable to exceed ~1 " +
+  "however deep the pool was. Now a ladder of ABSOLUTE dollar sizes is simulated ($5, $25, $100, " +
+  "$500, $2k, $10k, $50k, plus one refinement between the last size that worked and the first that " +
+  "did not), and `exitLadderTopUsd` is the largest size that actually sold at a loss no worse than " +
+  "the drain floor. `exitLadderBrokeAtUsd` is the size where the pool stops being an exit; null " +
+  "there with a non-null top means the ladder ran out of rungs or work budget first, and " +
+  "`exitPotBoundReason` then carries `ladder-capped`. `exitLadderPoolsProbed` is how many extra " +
+  "pools the ladder asked, in discovery order with hooked pools on equal terms — on measured " +
+  "tokens the deepest pool was a hooked one. All three null = the ladder did not run because the " +
+  "pot already answered the question. " +
+  // P90 К2 — статус рядом с числом: один ноль больше не несёт три факта
+  "`exitLadderStatus` says what `exitLadderTopUsd` MEANS and `secondHopStatus` what `secondHopUsd` " +
+  "means — closed list: measured / not_measured / no_route / refused / unsellable / vendor_silent. " +
+  "A zero used to carry three different facts (cannot sell even $5; no direct road but an exit " +
+  "elsewhere; no exit at all). `unsellable` = pools answered the $5 rung with a number and every " +
+  "answer lost more than the drain floor; `not_measured` on the second hop = the counter assets' " +
+  "inventory and their own exit were measured, but the leg from THIS token into them was not, so " +
+  "the number is inventory, not reach. Either of those makes the verdict `unknown`, never `clear`, " +
+  "and `reasons` carries an `exit-pot-status:…` line. " +
+  // P90 К3 — одно основание: реестр квотеров; доля котла с площадок без квотера
+  "Since 19.09.2026 the price and the exit pot share ONE venue registry: a pot factory whose " +
+  "quoter is confirmed is quoted (second hop = the bottleneck of what YOUR position fetches on " +
+  "the pool's own venue and what that asset's exit pays — `secondHopStatus: measured`); the rest " +
+  "are `unquoted`. `exitPotUnquotedUsd` / `exitVenuesUnquoted` name the counter-asset inventory " +
+  "on those venues: inside the pot for a direct pool, excluded from it for a second-hop road. " +
+  // P93 — котёл стал выручкой продажи позиции; прежний смысл сохранён отдельным полем
+  "Since 20.09.2026 `exitLiquidityUsd` is WHAT SELLING THE POSITION RETURNS: we quote the sale of " +
+  "the very position the answer prices and take the best road, never a sum. `exitPotBasis` says " +
+  "which number you got — `position-sale` (measured proceeds), `second-hop` (a counter-asset road " +
+  "measured by the second hop) or `pool-inventory` (that sale could not be quoted this call, so it " +
+  "fell back to inventory, the pre-20.09 meaning). `exitReachUsd` is " +
+  "the measured sale and `exitReachStatus` what it means (`measured` / `no_route` — a measured " +
+  "absence of a buyer at your size / `vendor_silent` / `not_measured`); `exitPoolInventoryUsd` keeps " +
+  "the old number — counter asset held by the direct pools, an upper bound, never a promise. " +
+  // P100 — области и дороги выхода: та же строка, что в 402/openapi/llms (генератор)
+  PLEXA_EXIT_ROADS_NOTE +
   "`asOfBlockFirst` and `asOfBlock` are the Base blocks at the start and end of the liquidity " +
   "reads: equal means the axis was read inside one block and is reproducible there, different " +
   "means no single block describes it and the gap is the size of that uncertainty. " +

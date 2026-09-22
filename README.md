@@ -167,6 +167,41 @@ vendor's global figure. For a bridged token ours is legitimately smaller.
 
 ---
 
+## What changed in 0.2.0
+
+**A field changed MEANING, not shape.** `risk_profile.liquidity.exitLiquidityUsd` used to be the
+counter asset sitting in the direct pools. Since 2026-09-20 it is **what selling the position
+returns**: the server quotes the sale of the very position the answer prices and reports the
+proceeds of the best road (never a sum of roads).
+
+**Where the previous number lives:** `liquidityCoverage.exitPoolInventoryUsd` — same figure as
+before, under its own name. `liquidityCoverage.exitPotBasis` tells you which kind of number the
+head figure is: `position-sale` (measured proceeds), `second-hop` (a counter-asset road) or
+`pool-inventory` (the sale could not be quoted this call, so it fell back to the pre-20.09
+meaning).
+
+**Why it matters:** measured on SOGNI, 2026-09-20 — inventory $113,968 against a sale that returns
+$4,571 for a $5,000 position. A client comparing the OLD pot with its own size overstated the exit
+by 8.6% of that size. If your code does `min(exitLiquidityUsd, size)`, it now gets the honest
+number; if you relied on the old semantics, read `exitPoolInventoryUsd` instead.
+
+Also in this release:
+
+- `liquidityCoverage.exitLadderScope` and `liquidityCoverage.exitReachRoad` name the ROAD behind
+  each exit number, so `exitLadderStatus: "unsellable"` can no longer be read as "this token
+  cannot be sold" — it describes direct Uniswap v4 pools only, while the pot may have been
+  measured `via <asset>` somewhere else. Measured 2026-09-22 on Base: `unsellable` across 31 v4
+  pools while the position sold for $4,735.82 through another venue.
+- `exitPoolInventoryUsd` is no longer an unconditional upper bound: when the v4 sale ladder ran,
+  the v4 share of it is the ladder's REACH, and it never counts the second leg of a two-leg sale.
+- Prices are measured with a **real trade's gas limit**, because some Uniswap v4 hooks set their
+  fee from the gas available to the caller.
+- The contract strings in this package (prices, paths, thresholds, verdict vocabulary, the two
+  notes above) are now GENERATED from the Plexa server sources, so they cannot drift from the API.
+
+No field was removed and no response shape changed. The minor version moved because a published
+field's meaning did.
+
 ## Notes
 
 - **Client-only.** Talks to the public Plexa API over HTTPS. No service internals ship in this package.
