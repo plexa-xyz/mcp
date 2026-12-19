@@ -194,6 +194,10 @@ EIP-3009 transfer, a whole amount not above the tool's price). It runs through `
 `registerPolicy` and `onPaymentRequired` hooks, with no fork of the payment code. Only x402 v2 on
 `CHAIN` is registered. The tool prices come from the same generated contract file as before.
 
+`@x402/core`, `@x402/evm` and `@x402/fetch` are now pinned to exactly `2.15.0`, the version these
+checks are tested against (0.2.0 accepted any `^2.14.0`, and a fresh install got a newer release
+with a renamed export, so the startup check would not load).
+
 No tool, input or response shape changed. If your wallet only ever paid Plexa, nothing changes for
 you except the protection.
 
