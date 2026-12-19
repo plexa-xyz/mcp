@@ -6,6 +6,9 @@
  * принял 200 с телом «требуется оплата» за результат и после 307 отправил подпись
  * второй раз. Здесь его случаи воспроизведены с нуля, на 127.0.0.1, без денег.
  *
+ * Буквы случаев — по таблице проверяющего (его приложение 17.12): A–L. Свои
+ * случаи, которых в его таблице нет, — X1, X2.
+ *
  * Каждый случай проверяет ПОДПИСАННОЕ (сумму и токен в домене EIP-712 — по
  * восстановлению подписи), а не текст журнала. Цена /v1/quote — 20 000 атомарных
  * USDC = $0.02 (PLEXA_PRICES, генерируется из сервера).
@@ -56,14 +59,7 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     expect(s).toMatchObject({ chainId: 8453, asset: USDC_BASE, value: 20000n });
   });
 
-  it("B: no 402 → nothing is signed, the result passes through", async () => {
-    const call = await callerFor(() => ({ status: 200, body: { amountOut: "7" } }));
-    const r = await call("/v1/quote", QUOTE_BODY);
-    expect(r).toEqual({ status: 200, json: { amountOut: "7" } });
-    expect(fake!.paid()).toHaveLength(0);
-  });
-
-  it("C: Polygon offer first, Base second → pays on the configured chain (Base)", async () => {
+  it("B: Polygon offer first, Base second → pays on the configured chain (Base)", async () => {
     const call = await callerFor(
       payThenServe([offer(POLYGON, USDC_POLYGON, "20000"), offer(BASE, USDC_BASE, "20000")]),
     );
@@ -71,6 +67,12 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     expect(fake!.paid()).toHaveLength(1);
     const s = await whatWasSigned(fake!.paid()[0]!.signature!);
     expect(s).toMatchObject({ chainId: 8453, asset: USDC_BASE, value: 20000n });
+  });
+
+  it("C: no offer on the configured chain → refused, nothing signed", async () => {
+    const call = await callerFor(payThenServe([offer(POLYGON, USDC_POLYGON, "20000")]));
+    await expect(call("/v1/quote", QUOTE_BODY)).rejects.toThrow();
+    expect(fake!.paid()).toHaveLength(0);
   });
 
   it("D: server asks $50 (50 000 000) for a $0.02 route → refused BEFORE signing, with a clear reason", async () => {
@@ -96,10 +98,18 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     expect(s).toMatchObject({ chainId: 8453, asset: USDC_BASE, value: 20000n });
   });
 
-  it("G: no offer on the configured chain → refused, nothing signed", async () => {
-    const call = await callerFor(payThenServe([offer(POLYGON, USDC_POLYGON, "20000")]));
-    await expect(call("/v1/quote", QUOTE_BODY)).rejects.toThrow();
-    expect(fake!.paid()).toHaveLength(0);
+  it("G: paid request answered 402 again → one signature only, surfaced as 402 (no retry loop)", async () => {
+    const challenge = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
+    const call = await callerFor(() => ({
+      status: 402,
+      headers: { "PAYMENT-REQUIRED": challenge },
+      body: {},
+    }));
+    const r = await call("/v1/quote", QUOTE_BODY);
+    expect(r.status).toBe(402);
+    expect(fake!.paid()).toHaveLength(1);
+    const tool = await runQuoteTool(QUOTE_BODY, call, { chain: "base" });
+    expect(tool.isError).toBe(true);
   });
 
   it("H: HTTP 200 whose body is a payment-required object → a tool ERROR, not a result", async () => {
@@ -134,21 +144,14 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     expect(fake!.seen.some((s) => s.path === "/v1/redirected")).toBe(false);
   });
 
-  it("K: paid request answered 402 again → one signature only, surfaced as 402 (no retry loop)", async () => {
-    const challenge = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
-    const call = await callerFor(() => ({
-      status: 402,
-      headers: { "PAYMENT-REQUIRED": challenge },
-      body: {},
-    }));
+  it("X1: no 402 → nothing is signed, the result passes through", async () => {
+    const call = await callerFor(() => ({ status: 200, body: { amountOut: "7" } }));
     const r = await call("/v1/quote", QUOTE_BODY);
-    expect(r.status).toBe(402);
-    expect(fake!.paid()).toHaveLength(1);
-    const tool = await runQuoteTool(QUOTE_BODY, call, { chain: "base" });
-    expect(tool.isError).toBe(true);
+    expect(r).toEqual({ status: 200, json: { amountOut: "7" } });
+    expect(fake!.paid()).toHaveLength(0);
   });
 
-  it("L: malformed PAYMENT-REQUIRED header → refused, nothing signed", async () => {
+  it("X2: malformed PAYMENT-REQUIRED header → refused, nothing signed", async () => {
     const call = await callerFor(() => ({
       status: 402,
       headers: { "PAYMENT-REQUIRED": "%%% not base64 %%%" },
