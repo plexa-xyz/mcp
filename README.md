@@ -178,7 +178,9 @@ vendor's global figure. For a bridged token ours is legitimately smaller.
 
 **Security fix for the payer — please upgrade.** An external x402 conformance review (2026-12-17)
 ran 0.2.0 against a fake server and found that the wallet signed
-whatever the server's `402` asked for. We reproduced every finding offline before fixing it:
+whatever the server's `402` asked for. The findings came from an independent review with
+[x402-conformance](https://github.com/atsp-protocol/x402-conformance) (Ryan Gillespie, Optitransfer).
+We reproduced every finding offline before fixing it:
 
 | Server behaviour | 0.2.0 | 0.2.1 |
 |---|---|---|
