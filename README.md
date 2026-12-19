@@ -86,6 +86,13 @@ replies `402 Payment Required` it reads the payment requirements, signs a USDC a
 wallet (locally), and retries. The signed authorization is the only thing that leaves your machine —
 **never the key**. Payment is made on `CHAIN`, so you fund **one wallet on one chain**.
 
+**What the wallet agrees to sign (0.2.1).** Only an x402 v2 `exact` payment in **native USDC of
+`CHAIN`** (Circle's address, checked at startup against `@x402/evm`'s own table), by EIP-3009
+transfer, for **at most the tool's price** ($0.02 quote, $0.05 check). If the server offers several
+options, the first one that meets all of that is paid; if none does, the call fails **before
+anything is signed** and the error says why. A redirect is never followed with a signed payment,
+and a `200` whose body is a payment request is reported as an error, not as a result.
+
 If no `AGENT_WALLET_KEY` is set, the tools return an honest `402` error explaining a funded wallet is
 needed — they never fabricate a result.
 
@@ -166,6 +173,29 @@ THIS chain's supply at the price your size executes at; `market.marketCapUsd` is
 vendor's global figure. For a bridged token ours is legitimately smaller.
 
 ---
+
+## What changed in 0.2.1
+
+**Security fix for the payer — please upgrade.** An external x402 conformance review (2026-12-17)
+ran 0.2.0 against a fake server and found that the wallet signed
+whatever the server's `402` asked for. We reproduced every finding offline before fixing it:
+
+| Server behaviour | 0.2.0 | 0.2.1 |
+|---|---|---|
+| Asks $50 (50,000,000 atomic USDC) for the $0.02 quote | signed $50 | refused before signing: amount above the tool's price |
+| Asks for payment in a token that is not USDC | signed it | refused before signing: not USDC on `CHAIN` |
+| Lists a foreign token first and USDC second, both on `CHAIN` | signed the foreign token | signs the USDC option |
+| Answers `200` with a payment-request body | returned it as a successful result | tool error |
+| Answers the paid request with `307` to another path | followed it and sent the signed payment again | not followed; the payment is sent once |
+| Sends an x402 version 1 challenge | refused, but the message blamed the network | refused: "x402 version 1 is not supported" |
+
+How: one pure check decides which offer may be signed (x402 v2, `exact`, `CHAIN`, USDC of `CHAIN`,
+EIP-3009 transfer, a whole amount not above the tool's price). It runs through `@x402`'s own
+`registerPolicy` and `onPaymentRequired` hooks, with no fork of the payment code. Only x402 v2 on
+`CHAIN` is registered. The tool prices come from the same generated contract file as before.
+
+No tool, input or response shape changed. If your wallet only ever paid Plexa, nothing changes for
+you except the protection.
 
 ## What changed in 0.2.0
 
