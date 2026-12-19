@@ -14,12 +14,18 @@ export interface ChainInfo {
   chainId: number;
   /** CAIP-2 network id used for x402 payment selection + request `chain` field */
   caip2: `eip155:${number}`;
+  /**
+   * P110: native USDC on this chain — the ONLY token the payer signs for.
+   * Source: Circle, https://developers.circle.com/stablecoins/usdc-contract-addresses
+   * (read 2026-12-19); checked at startup against @x402/evm DEFAULT_STABLECOINS.
+   */
+  usdc: `0x${string}`;
 }
 
 export const CHAINS: Record<ChainKey, ChainInfo> = {
-  base: { key: "base", chainId: 8453, caip2: "eip155:8453" },
-  polygon: { key: "polygon", chainId: 137, caip2: "eip155:137" },
-  arbitrum: { key: "arbitrum", chainId: 42161, caip2: "eip155:42161" },
+  base: { key: "base", chainId: 8453, caip2: "eip155:8453", usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+  polygon: { key: "polygon", chainId: 137, caip2: "eip155:137", usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359" },
+  arbitrum: { key: "arbitrum", chainId: 42161, caip2: "eip155:42161", usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
 };
 
 const CAIP2_TO_KEY: Record<string, ChainKey> = {

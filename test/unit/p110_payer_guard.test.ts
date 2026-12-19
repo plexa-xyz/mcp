@@ -27,6 +27,7 @@ import {
   whatWasSigned,
   type FakeServer,
   type Handler,
+  type Reply,
 } from "./helpers/fake_x402_server.js";
 
 const BASE = "eip155:8453" as const;
@@ -123,7 +124,7 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
 
   it("J: 307 after payment → not followed; the signature leaves exactly once", async () => {
     const challenge = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
-    const call = await callerFor((req) => {
+    const call = await callerFor((req): Reply => {
       if (req.path === "/v1/redirected") return { status: 200, body: { amountOut: "redirected" } };
       if (!req.signature) return { status: 402, headers: { "PAYMENT-REQUIRED": challenge }, body: {} };
       return { status: 307, headers: { location: "/v1/redirected" } };
