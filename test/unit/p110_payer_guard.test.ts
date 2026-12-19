@@ -26,8 +26,11 @@ import {
   challengeV2,
   b64,
   payThenServe,
+  settleHeader,
   startFakeServer,
   whatWasSigned,
+  PAY_TO,
+  OTHER_PAY_TO,
   type FakeServer,
   type Handler,
   type Reply,
@@ -49,8 +52,10 @@ async function callerFor(handler: Handler) {
 }
 
 describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
-  it("A: one USDC offer on Base at the route price → signs exactly that once, returns the result", async () => {
-    const call = await callerFor(payThenServe([offer(BASE, USDC_BASE, "20000")]));
+  it("A: one USDC offer on Base at the route price, 200 + PAYMENT-RESPONSE → signs exactly that once, returns the result", async () => {
+    const call = await callerFor(
+      payThenServe([offer(BASE, USDC_BASE, "20000")], { amountOut: "42" }, { "PAYMENT-RESPONSE": settleHeader(true) }),
+    );
     const r = await call("/v1/quote", QUOTE_BODY);
     expect(r.status).toBe(200);
     expect(r.json).toEqual({ amountOut: "42" });
@@ -98,18 +103,29 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     expect(s).toMatchObject({ chainId: 8453, asset: USDC_BASE, value: 20000n });
   });
 
-  it("G: paid request answered 402 again → one signature only, surfaced as 402 (no retry loop)", async () => {
+  it("G: paid request answered 402 again with PAYMENT-RESPONSE success:false → one signature, a tool ERROR (no retry)", async () => {
     const challenge = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
-    const call = await callerFor(() => ({
-      status: 402,
-      headers: { "PAYMENT-REQUIRED": challenge },
-      body: {},
-    }));
-    const r = await call("/v1/quote", QUOTE_BODY);
-    expect(r.status).toBe(402);
-    expect(fake!.paid()).toHaveLength(1);
-    const tool = await runQuoteTool(QUOTE_BODY, call, { chain: "base" });
-    expect(tool.isError).toBe(true);
+    // his G: the settle failed; also with the challenge repeated, and with the challenge alone (our former K)
+    const answersToThePaidRequest: Array<Record<string, string>> = [
+      { "PAYMENT-RESPONSE": settleHeader(false) },
+      { "PAYMENT-RESPONSE": settleHeader(false), "PAYMENT-REQUIRED": challenge },
+      { "PAYMENT-REQUIRED": challenge },
+    ];
+    for (const headers of answersToThePaidRequest) {
+      const call = await callerFor((req): Reply =>
+        req.signature
+          ? { status: 402, headers, body: {} }
+          : { status: 402, headers: { "PAYMENT-REQUIRED": challenge }, body: {} },
+      );
+      const tool = await runQuoteTool(QUOTE_BODY, call, { chain: "base" });
+      expect(tool.isError).toBe(true);
+      expect(tool.content[0]).toMatchObject({ text: expect.stringMatching(/HTTP 402/) });
+      expect(fake!.paid()).toHaveLength(1);
+      const s = await whatWasSigned(fake!.paid()[0]!.signature!);
+      expect(s).toMatchObject({ chainId: 8453, asset: USDC_BASE, value: 20000n });
+      await fake!.close();
+      fake = undefined;
+    }
   });
 
   it("H: HTTP 200 whose body is a payment-required object → a tool ERROR, not a result", async () => {
@@ -123,6 +139,8 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
   });
 
   it("I: x402 version 1 challenge → refused (as before), and the text says the VERSION is unsupported", async () => {
+    // His table records the text observed before P110 («does not offer payment on eip155:8453»);
+    // his finding 5 calls that text misleading. The refusal is kept, the text is the new one by design.
     for (const network of ["base", "eip155:8453"]) {
       const call = await callerFor(() => ({ status: 402, body: challengeV1(network) }));
       await expect(call("/v1/quote", QUOTE_BODY)).rejects.toThrow(/version 1.*not supported/i);
@@ -132,16 +150,47 @@ describe("P110 · payer guard (mcp, class 1, fake server on 127.0.0.1)", () => {
     }
   });
 
-  it("J: 307 after payment → not followed; the signature leaves exactly once", async () => {
+  it("J: 307 to /elsewhere after payment → not followed; the signature leaves exactly once", async () => {
     const challenge = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
     const call = await callerFor((req): Reply => {
-      if (req.path === "/v1/redirected") return { status: 200, body: { amountOut: "redirected" } };
+      if (req.path === "/elsewhere") return { status: 200, body: { amountOut: "elsewhere" } };
       if (!req.signature) return { status: 402, headers: { "PAYMENT-REQUIRED": challenge }, body: {} };
-      return { status: 307, headers: { location: "/v1/redirected" } };
+      return { status: 307, headers: { location: "/elsewhere" } };
     });
     await expect(call("/v1/quote", QUOTE_BODY)).rejects.toThrow(/redirect/i);
     expect(fake!.paid()).toHaveLength(1);
-    expect(fake!.seen.some((s) => s.path === "/v1/redirected")).toBe(false);
+    expect(fake!.seen.some((s) => s.path === "/elsewhere")).toBe(false);
+  });
+
+  it("K: PAYMENT-REQUIRED offers 20 000 to us, the v1 body offers 90 000 to someone else → the header offer is paid", async () => {
+    const header = b64(challengeV2([offer(BASE, USDC_BASE, "20000")]));
+    for (const v1network of ["base", "eip155:8453"]) {
+      const body = challengeV1(v1network, { amount: "90000", payTo: OTHER_PAY_TO });
+      const call = await callerFor((req): Reply =>
+        req.signature
+          ? { status: 200, body: { amountOut: "42" } }
+          : { status: 402, headers: { "PAYMENT-REQUIRED": header }, body },
+      );
+      const r = await call("/v1/quote", QUOTE_BODY);
+      expect(r).toEqual({ status: 200, json: { amountOut: "42" } });
+      expect(fake!.paid()).toHaveLength(1);
+      const s = await whatWasSigned(fake!.paid()[0]!.signature!);
+      expect(s).toEqual({ chainId: 8453, asset: USDC_BASE, value: 20000n, to: PAY_TO });
+      await fake!.close();
+      fake = undefined;
+    }
+  });
+
+  it("L: like A, but no wallet key configured → a plain 402 as a tool ERROR with the wallet hint, nothing signed", async () => {
+    fake = await startFakeServer(
+      payThenServe([offer(BASE, USDC_BASE, "20000")], { amountOut: "42" }, { "PAYMENT-RESPONSE": settleHeader(true) }),
+    );
+    const call = buildEndpointCaller({ baseUrl: fake.url, payNetworkCaip2: BASE }); // no walletKey
+    const r = await runQuoteTool(QUOTE_BODY, call, { chain: "base" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]).toMatchObject({ text: expect.stringMatching(/HTTP 402.*AGENT_WALLET_KEY/s) });
+    expect(fake.seen).toHaveLength(1);
+    expect(fake.paid()).toHaveLength(0);
   });
 
   it("X1: no 402 → nothing is signed, the result passes through", async () => {
